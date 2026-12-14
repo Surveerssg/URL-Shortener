@@ -26,7 +26,6 @@ const limiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => req.path === '/url/stats',
-  skip: (req) => req.path === '/url/stats',
 });
 app.use(limiter);
 

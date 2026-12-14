@@ -3,6 +3,20 @@ const QRCode = require('qrcode');
 const URL = require('../models/url');
 const { validationResult } = require('express-validator');
 
+function buildOwnedFilter(req) {
+    const shortId = req.params.shortId;
+    return req.user.isAdmin ? { shortId } : { shortId, createdBy: req.user._id };
+}
+
+function createShortUrlDoc(redirectUrl, shortId, userId) {
+    return URL.create({
+        redirectUrl,
+        shortId,
+        visitHistory: [],
+        createdBy: userId,
+    });
+}
+
 async function respondUrlError(req, res, statusCode, message) {
     if (req.accepts(['html', 'json']) === 'html') {
         try {
@@ -36,24 +50,14 @@ async function handleGenerateNewShortUrl(req, res) {
                 return respondUrlError(req, res, 400, 'Custom short link is already taken. Please choose another.');
             }
             shortID = customShortId;
-            await URL.create({
-                redirectUrl: body.url,
-                shortId: shortID,
-                visitHistory: [],
-                createdBy: req.user._id,
-            });
+            await createShortUrlDoc(body.url, shortID, req.user._id);
         } else {
             const MAX_ATTEMPTS = 5;
             let created = false;
             for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
                 shortID = nanoId(8);
                 try {
-                    await URL.create({
-                        redirectUrl: body.url,
-                        shortId: shortID,
-                        visitHistory: [],
-                        createdBy: req.user._id,
-                    });
+                    await createShortUrlDoc(body.url, shortID, req.user._id);
                     created = true;
                     break;
                 } catch (err) {
@@ -80,9 +84,7 @@ async function handleGenerateNewShortUrl(req, res) {
 
 async function handleGetAnalytics(req, res) {
     try {
-        const shortId = req.params.shortId;
-        const filter = req.user.isAdmin ? { shortId } : { shortId, createdBy: req.user._id };
-        const entry = await URL.findOne(filter);
+        const entry = await URL.findOne(buildOwnedFilter(req));
         if (!entry) {
             return respondUrlError(req, res, 404, 'URL not found');
         }
@@ -118,9 +120,7 @@ async function handleGetAnalytics(req, res) {
 
 async function handleGetQrCode(req, res) {
     try {
-        const shortId = req.params.shortId;
-        const filter = req.user.isAdmin ? { shortId } : { shortId, createdBy: req.user._id };
-        const entry = await URL.findOne(filter);
+        const entry = await URL.findOne(buildOwnedFilter(req));
         if (!entry) {
             return res.status(404).send('Short URL not found');
         }
@@ -142,16 +142,14 @@ async function handleGetQrCode(req, res) {
 
 async function handleDeleteShortUrl(req, res) {
     try {
-        const shortId = req.params.shortId;
-        const filter = req.user.isAdmin ? { shortId } : { shortId, createdBy: req.user._id };
-        const deleted = await URL.findOneAndDelete(filter);
+        const deleted = await URL.findOneAndDelete(buildOwnedFilter(req));
         if (!deleted) {
             return respondUrlError(req, res, 404, 'Short URL not found.');
         }
         if (req.accepts(['html', 'json']) === 'html') {
             return res.redirect('/');
         }
-        return res.status(200).json({ deleted: shortId });
+        return res.status(200).json({ deleted: req.params.shortId });
     } catch (err) {
         console.error('Delete short URL error:', err);
         return respondUrlError(req, res, 500, 'Failed to delete short URL. Please try again.');
