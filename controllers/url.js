@@ -2,52 +2,98 @@ const nanoId = require('nano-id');
 const URL = require('../models/url');
 const { validationResult } = require('express-validator');
 
+async function respondUrlError(req, res, statusCode, message) {
+    if (req.accepts(['html', 'json']) === 'html') {
+        try {
+            const allURLs = await URL.find({ createdBy: req.user._id });
+            return res.status(statusCode).render('home', {
+                error: message,
+                urls: allURLs,
+                user: req.user,
+            });
+        } catch (err) {
+            console.error('Error fetching user URLs:', err);
+        }
+    }
+    return res.status(statusCode).json({ error: message });
+}
+
 async function handleGenerateNewShortUrl(req, res) {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
-        return res.status(400).json({ error: errors.array()[0].msg });
+        return respondUrlError(req, res, 400, errors.array()[0].msg);
     }
-    const body = req.body;
-    let shortID = body.customShortId ? body.customShortId : nanoId(8);
-    // Check if the custom short link is already taken
-    const existing = await URL.findOne({ shortId: shortID });
-    if (existing) {
-        // If customShortId was provided, show error; if random, generate a new one
-        if (body.customShortId) {
-            return res.status(400).json({ error: 'Custom short link is already taken. Please choose another.' });
-        } else {
-            // Try generating a new random one (very unlikely to collide)
-            shortID = nanoId(8);
-        }
-    }
-    await URL.create({
-        redirectUrl: body.url,
-        shortId: shortID,
-        visitHistory: [],
-        createdBy: req.user._id,
-    });
 
-    // Fetch all URLs for the user after creating new one
-    const allURLs = await URL.find({ createdBy: req.user._id });
-    
-    return res.render('home', {
-        id: shortID,
-        urls: allURLs
-    });
-    // return res.status(200).json({
-    //   id: shortID,
-    // });
+    const body = req.body;
+    const customShortId = body.customShortId;
+
+    try {
+        let shortID;
+        if (customShortId) {
+            const existing = await URL.findOne({ shortId: customShortId });
+            if (existing) {
+                return respondUrlError(req, res, 400, 'Custom short link is already taken. Please choose another.');
+            }
+            shortID = customShortId;
+            await URL.create({
+                redirectUrl: body.url,
+                shortId: shortID,
+                visitHistory: [],
+                createdBy: req.user._id,
+            });
+        } else {
+            const MAX_ATTEMPTS = 5;
+            let created = false;
+            for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+                shortID = nanoId(8);
+                try {
+                    await URL.create({
+                        redirectUrl: body.url,
+                        shortId: shortID,
+                        visitHistory: [],
+                        createdBy: req.user._id,
+                    });
+                    created = true;
+                    break;
+                } catch (err) {
+                    if (err.code !== 11000) throw err;
+                }
+            }
+            if (!created) {
+                return respondUrlError(req, res, 500, 'Could not generate a unique short link. Please try again.');
+            }
+        }
+
+        const allURLs = await URL.find({ createdBy: req.user._id });
+        return res.render('home', {
+            id: shortID,
+            urls: allURLs,
+            user: req.user,
+        });
+    } catch (err) {
+        if (err.code === 11000 && customShortId) {
+            return respondUrlError(req, res, 400, 'Custom short link is already taken. Please choose another.');
+        }
+        console.error('Create short URL error:', err);
+        return respondUrlError(req, res, 500, 'Failed to create short URL. Please try again.');
+    }
 }
 
-async function handleGetAnalytics(req,res){
-    const shortId = req.params.shortId;
-    const entry = await URL.findOne({shortId});
-    if(!entry)
-        return res.status(404).json({error:'URL not found'});
-    return res.status(200).json({
-        analytics: entry.visitHistory,
-        totalClicks: entry.visitHistory.length,
-    });
+async function handleGetAnalytics(req, res) {
+    try {
+        const shortId = req.params.shortId;
+        const entry = await URL.findOne({ shortId });
+        if (!entry) {
+            return res.status(404).json({ error: 'URL not found' });
+        }
+        return res.status(200).json({
+            analytics: entry.visitHistory,
+            totalClicks: entry.visitHistory.length,
+        });
+    } catch (err) {
+        console.error('Analytics error:', err);
+        return res.status(500).json({ error: 'Failed to fetch analytics' });
+    }
 }
 
 module.exports = {

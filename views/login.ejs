@@ -41,6 +41,9 @@
   <body>
     <div class="login-container">
       <h1 class="brand">🔗 URL Shortener</h1>
+      <% if (typeof error !== 'undefined') { %>
+        <div class="alert alert-danger"><%= error %></div>
+      <% } %>
       <form action="/user/login" method="post">
         <div class="mb-3">
           <label class="form-label">Email address</label>

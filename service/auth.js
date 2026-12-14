@@ -10,20 +10,31 @@
 
 //Stateless authentication
 const jwt = require('jsonwebtoken');
-const JWT_SECRET = "Surveer$222@$"
 
-function setUser( user) {
-  return jwt.sign({
-    _id: user._id,
-    name: user.name,
-    email: user.email,
-    isAdmin: user.isAdmin,
-  }, JWT_SECRET);
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET environment variable is not set');
+  }
+  return secret;
 }
+
+function setUser(user) {
+  return jwt.sign(
+    {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      isAdmin: user.isAdmin,
+    },
+    getJwtSecret()
+  );
+}
+
 function getUser(token) {
+  if (!token) return null;
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
-    return payload;
+    return jwt.verify(token, getJwtSecret());
   } catch (error) {
     return null;
   }

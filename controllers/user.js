@@ -1,8 +1,16 @@
-const { v4: uuidv4 } = require("uuid");
 const User = require("../models/user");
 const { setUser } = require("../service/auth");
 const bcrypt = require("bcrypt");
 const { validationResult } = require("express-validator");
+
+function setAuthCookie(req, res, token) {
+  const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https";
+  res.cookie("uid", token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isHttps,
+  });
+}
 
 async function handleUserSignup(req, res) {
   const errors = validationResult(req);
@@ -13,13 +21,27 @@ async function handleUserSignup(req, res) {
   if (password.length < 6) {
     return res.status(400).render("signup", { error: "Password must be at least 6 characters." });
   }
-  const hashedPassword = await bcrypt.hash(password, 10);
-  await User.create({
-    name,
-    email,
-    password: hashedPassword,
-  });
-  return res.redirect("/");
+  try {
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(400).render("signup", { error: "An account with this email already exists." });
+    }
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const newUser = await User.create({
+      name,
+      email,
+      password: hashedPassword,
+    });
+    const token = setUser(newUser);
+    setAuthCookie(req, res, token);
+    return res.redirect("/");
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(400).render("signup", { error: "An account with this email already exists." });
+    }
+    console.error("Signup error:", err);
+    return res.status(500).render("signup", { error: "Registration failed. Please try again." });
+  }
 }
 
 async function handleUserLogin(req, res) {
@@ -28,21 +50,26 @@ async function handleUserLogin(req, res) {
     return res.status(400).render("login", { error: errors.array()[0].msg });
   }
   const { email, password } = req.body;
-  const user = await User.findOne({ email });
-  if (!user) {
-    return res.render("login", {
-      error: "Invalid Username or Password",
-    });
+  try {
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(401).render("login", {
+        error: "Invalid Email or Password",
+      });
+    }
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return res.status(401).render("login", {
+        error: "Invalid Email or Password",
+      });
+    }
+    const token = setUser(user);
+    setAuthCookie(req, res, token);
+    return res.redirect("/");
+  } catch (err) {
+    console.error("Login error:", err);
+    return res.status(500).render("login", { error: "Login failed. Please try again." });
   }
-  const isMatch = await bcrypt.compare(password, user.password);
-  if (!isMatch) {
-    return res.render("login", {
-      error: "Invalid Username or Password",
-    });
-  }
-  const token = setUser(user);
-  res.cookie("uid", token);
-  return res.redirect("/");
 }
 
 module.exports = {

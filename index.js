@@ -1,13 +1,16 @@
+require('dotenv').config();
 const express = require('express');
 const app = express();
 const port = process.env.PORT || 8000;
 
+app.set('trust proxy', 1);
+
 const path = require('path');
 const cookieParser = require('cookie-parser');
-const {connectMongoDB} = require('./connection');
+const { connectMongoDB } = require('./connection');
 const URL = require('./models/url');
 
-const {restrictToLoggedinUserOnly,checkAuth}=require('./middlewares/auth');
+const { restrictToLoggedinUserOnly, checkAuth } = require('./middlewares/auth');
 
 const urlRouter = require('./routes/url');
 const staticRoutes = require('./routes/staticRouter');
@@ -24,11 +27,64 @@ const limiter = rateLimit({
 });
 app.use(limiter);
 
-// MongoDB Atlas connection string
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://surveersinghguglani:avqJrq01m0nDNGRV@cluster0.okmweum.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0';
+app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
+app.use(cookieParser());
 
-connectMongoDB(MONGODB_URI).then(async () => {
+app.use("/url", restrictToLoggedinUserOnly, urlRouter);
+app.use("/user", userRouter);
+app.use("/admin", adminRouter);
+app.use("/", checkAuth, staticRoutes);
+
+app.set('view engine', 'ejs');
+app.set('views', path.resolve('./views'));
+
+app.get('/url/:shortId', async (req, res) => {
+  try {
+    const shortId = req.params.shortId;
+    const entry = await URL.findOneAndUpdate(
+      { shortId },
+      {
+        $push: {
+          visitHistory: {
+            timestamp: Date.now(),
+          },
+        },
+      }
+    );
+    if (!entry) {
+      return res.status(404).send('Short URL not found');
+    }
+    return res.redirect(entry.redirectUrl);
+  } catch (err) {
+    console.error('Redirect error:', err);
+    return res.status(500).send('Internal Server Error');
+  }
+});
+
+app.use((err, req, res, next) => {
+  console.error('Unhandled error:', err);
+  if (res.headersSent) {
+    return next(err);
+  }
+  return res.status(500).send('Internal Server Error');
+});
+
+async function startServer() {
+  const MONGODB_URI = process.env.MONGODB_URI;
+  if (!MONGODB_URI) {
+    console.error('Missing required environment variable: MONGODB_URI');
+    process.exit(1);
+  }
+  if (!process.env.JWT_SECRET) {
+    console.error('Missing required environment variable: JWT_SECRET');
+    process.exit(1);
+  }
+
+  try {
+    await connectMongoDB(MONGODB_URI);
     console.log('MongoDB connected');
+
     // Create admin user if it doesn't exist
     const User = require('./models/user');
     const bcrypt = require('bcrypt');
@@ -37,45 +93,23 @@ connectMongoDB(MONGODB_URI).then(async () => {
 
     const existingAdmin = await User.findOne({ email: adminEmail });
     if (!existingAdmin) {
-        const hashedPassword = await bcrypt.hash(adminPassword, 10);
-        await User.create({
-            name: 'Admin',
-            email: adminEmail,
-            password: hashedPassword,
-            isAdmin: true,
-        });
-        console.log('Admin user created');
+      const hashedPassword = await bcrypt.hash(adminPassword, 10);
+      await User.create({
+        name: 'Admin',
+        email: adminEmail,
+        password: hashedPassword,
+        isAdmin: true,
+      });
+      console.log('Admin user created');
     }
-});
 
-    app.use(express.json());
-    app.use(express.urlencoded({ extended: false }));
-    app.use(cookieParser());
-
-app.use("/url",restrictToLoggedinUserOnly ,urlRouter);
-app.use("/user", userRouter);
-app.use("/admin", adminRouter);
-app.use("/", checkAuth,staticRoutes);
-
-app.set('view engine', 'ejs');
-app.set('views', path.resolve('./views'));
-
-app.get('/url/:shortId', async (req, res) => {
-    const shortId = req.params.shortId;
-    const entry = await URL.findOneAndUpdate
-    ({ 
-        shortId
-     },
-        {$push:
-            {
-                visitHistory: {
-                    timestamp: Date.now(),
-                },
-            }
-        })
-        res.redirect(entry.redirectUrl);
+    app.listen(port, () => {
+      console.log(`Server started on port: ${port}`);
     });
+  } catch (err) {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  }
+}
 
-app.listen(port, () => {   
-  console.log(`Server started on port: ${port}`);
-});
+startServer();

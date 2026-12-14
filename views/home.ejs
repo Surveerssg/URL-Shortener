@@ -59,6 +59,9 @@
         <% } %>
 
         <div class="url-form">
+            <% if (typeof error !== 'undefined') { %>
+                <div class="alert alert-danger"><%= error %></div>
+            <% } %>
             <% if (locals.id) { %>
                 <div class="shortened-url">
                     <strong>Your shortened URL:</strong><br>
