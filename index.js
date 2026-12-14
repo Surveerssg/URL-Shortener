@@ -7,6 +7,7 @@ app.set('trust proxy', 1);
 
 const path = require('path');
 const cookieParser = require('cookie-parser');
+const mongoose = require('mongoose');
 const { connectMongoDB } = require('./connection');
 const URL = require('./models/url');
 
@@ -24,6 +25,8 @@ const limiter = rateLimit({
   max: 100, // limit each IP to 100 requests per windowMs
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.path === '/url/stats',
+  skip: (req) => req.path === '/url/stats',
 });
 app.use(limiter);
 
@@ -31,15 +34,15 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
 
-app.use("/url", restrictToLoggedinUserOnly, urlRouter);
-app.use("/user", userRouter);
-app.use("/admin", adminRouter);
-app.use("/", checkAuth, staticRoutes);
+app.get('/health', (req, res) => {
+  const dbConnected = mongoose.connection.readyState === 1;
+  return res.status(dbConnected ? 200 : 503).json({
+    status: dbConnected ? 'ok' : 'degraded',
+    dbConnected,
+  });
+});
 
-app.set('view engine', 'ejs');
-app.set('views', path.resolve('./views'));
-
-app.get('/url/:shortId', async (req, res) => {
+async function handleShortRedirect(req, res) {
   try {
     const shortId = req.params.shortId;
     const entry = await URL.findOneAndUpdate(
@@ -60,7 +63,24 @@ app.get('/url/:shortId', async (req, res) => {
     console.error('Redirect error:', err);
     return res.status(500).send('Internal Server Error');
   }
+}
+
+app.get('/url/:shortId', (req, res, next) => {
+  if (req.params.shortId === 'stats') {
+    return next();
+  }
+  return handleShortRedirect(req, res);
 });
+
+app.use("/url", restrictToLoggedinUserOnly, urlRouter);
+app.use("/user", userRouter);
+app.use("/admin", adminRouter);
+app.use("/", checkAuth, staticRoutes);
+
+app.get('/:shortId', handleShortRedirect);
+
+app.set('view engine', 'ejs');
+app.set('views', path.resolve('./views'));
 
 app.use((err, req, res, next) => {
   console.error('Unhandled error:', err);

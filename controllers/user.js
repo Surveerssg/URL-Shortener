@@ -3,13 +3,17 @@ const { setUser } = require("../service/auth");
 const bcrypt = require("bcrypt");
 const { validationResult } = require("express-validator");
 
-function setAuthCookie(req, res, token) {
+function getCookieOptions(req) {
   const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https";
-  res.cookie("uid", token, {
+  return {
     httpOnly: true,
     sameSite: "lax",
     secure: isHttps,
-  });
+  };
+}
+
+function setAuthCookie(req, res, token) {
+  res.cookie("uid", token, getCookieOptions(req));
 }
 
 async function handleUserSignup(req, res) {
@@ -72,7 +76,13 @@ async function handleUserLogin(req, res) {
   }
 }
 
+function handleUserLogout(req, res) {
+  res.clearCookie("uid", getCookieOptions(req));
+  return res.redirect("/login");
+}
+
 module.exports = {
   handleUserSignup,
   handleUserLogin,
+  handleUserLogout,
 };

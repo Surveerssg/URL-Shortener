@@ -50,24 +50,53 @@
 </head>
 <body>
     <div class="container">
-        <h1 class="brand">🔗 URL Shortener</h1>
-
-        <% if (locals.user && user.isAdmin) { %>
-            <div class="text-center mb-4">
-                <a href="/admin" class="btn btn-secondary">Admin Dashboard</a>
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+            <h1 class="brand mb-0">🔗 URL Shortener</h1>
+            <div class="d-flex align-items-center gap-2">
+                <% if (locals.user) { %>
+                    <span class="text-muted small">Hi, <%= user.name %></span>
+                <% } %>
+                <% if (locals.user && user.isAdmin) { %>
+                    <a href="/admin" class="btn btn-outline-secondary btn-sm">Admin Dashboard</a>
+                <% } %>
+                <form method="POST" action="/user/logout" class="d-inline">
+                    <button type="submit" class="btn btn-outline-dark btn-sm">Logout</button>
+                </form>
             </div>
-        <% } %>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-6">
+                <div class="bg-white p-3 rounded-3 shadow-sm">
+                    <div class="text-muted small">Your Short Links</div>
+                    <div class="fs-4 fw-bold text-primary"><%= locals.urls ? urls.length : 0 %></div>
+                </div>
+            </div>
+            <div class="col-6">
+                <div class="bg-white p-3 rounded-3 shadow-sm">
+                    <div class="text-muted small">Total Clicks</div>
+                    <div id="total-clicks-count" class="fs-4 fw-bold"><%= locals.urls ? urls.reduce((sum, u) => sum + u.visitHistory.length, 0) : 0 %></div>
+                </div>
+            </div>
+        </div>
 
         <div class="url-form">
             <% if (typeof error !== 'undefined') { %>
                 <div class="alert alert-danger"><%= error %></div>
             <% } %>
             <% if (locals.id) { %>
-                <div class="shortened-url">
-                    <strong>Your shortened URL:</strong><br>
-                    <a href="/url/<%= id %>" target="_blank">
-                        <%= id %>
-                    </a>
+                <div class="shortened-url d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <strong>Your shortened URL:</strong><br>
+                        <a href="/<%= id %>" target="_blank" class="short-url-link" data-short-id="<%= id %>">
+                            /<%= id %>
+                        </a>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary copy-btn" data-short-id="<%= id %>">Copy</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary qr-btn" data-short-id="<%= id %>">QR Code</button>
+                        <a href="/url/analytics/<%= id %>" class="btn btn-sm btn-outline-info">Analytics</a>
+                    </div>
                 </div>
             <% } %>
 
@@ -80,7 +109,7 @@
                     </div>
                     <label class="form-label">Custom short link (optional)</label>
                     <div class="input-group">
-                        <span class="input-group-text">/url/</span>
+                        <span class="input-group-text">/</span>
                         <input type="text" class="form-control" name="customShortId" placeholder="your-custom-link">
                         <button class="btn btn-primary" type="submit">Shorten URL</button>
                     </div>
@@ -98,6 +127,7 @@
                             <th>Short URL</th>
                             <th>Original URL</th>
                             <th>Clicks</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -105,8 +135,8 @@
                             <tr>
                                 <td><%= i + 1 %></td>
                                 <td>
-                                    <a href="/url/<%= urls[i].shortId %>" target="_blank">
-                                        <%= urls[i].shortId %>
+                                    <a href="/<%= urls[i].shortId %>" target="_blank" class="short-url-link" data-short-id="<%= urls[i].shortId %>">
+                                        /<%= urls[i].shortId %>
                                     </a>
                                 </td>
                                 <td class="text-truncate" style="max-width: 300px;">
@@ -114,7 +144,15 @@
                                         <%= urls[i].redirectUrl %>
                                     </a>
                                 </td>
-                                <td><span class="badge bg-primary"><%= urls[i].visitHistory.length %></span></td>
+                                <td><span class="badge bg-primary click-count-badge" data-short-id="<%= urls[i].shortId %>"><%= urls[i].visitHistory.length %></span></td>
+                                <td class="text-nowrap">
+                                    <button type="button" class="btn btn-sm btn-outline-primary copy-btn" data-short-id="<%= urls[i].shortId %>">Copy</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary qr-btn" data-short-id="<%= urls[i].shortId %>">QR</button>
+                                    <a href="/url/analytics/<%= urls[i].shortId %>" class="btn btn-sm btn-outline-info">Analytics</a>
+                                    <form method="POST" action="/url/delete/<%= urls[i].shortId %>" class="d-inline" onsubmit="return confirm('Delete this short link?');">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                    </form>
+                                </td>
                             </tr>
                         <% } %>
                     </tbody>
@@ -122,6 +160,97 @@
             </div>
         <% } %>
     </div>
+
+    <div class="modal fade" id="qrModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title">QR Code</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <img id="qrModalImg" src="" alt="QR Code" class="img-fluid mb-2">
+                    <div id="qrModalUrl" class="small text-muted text-break mb-3"></div>
+                    <a id="qrModalDownload" href="#" class="btn btn-primary btn-sm w-100">Download PNG</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        document.querySelectorAll('.short-url-link').forEach(function (el) {
+            const shortId = el.getAttribute('data-short-id');
+            el.textContent = window.location.origin + '/' + shortId;
+        });
+
+        document.querySelectorAll('.copy-btn').forEach(function (btn) {
+            btn.addEventListener('click', async function () {
+                const fullUrl = window.location.origin + '/' + btn.getAttribute('data-short-id');
+                try {
+                    await navigator.clipboard.writeText(fullUrl);
+                    const prev = btn.textContent;
+                    btn.textContent = 'Copied!';
+                    setTimeout(function () { btn.textContent = prev; }, 1500);
+                } catch (e) {
+                    window.prompt('Copy this URL:', fullUrl);
+                }
+            });
+        });
+
+        const qrModalEl = document.getElementById('qrModal');
+        const qrModal = new bootstrap.Modal(qrModalEl);
+        document.querySelectorAll('.qr-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const shortId = btn.getAttribute('data-short-id');
+                document.getElementById('qrModalImg').src = '/url/qr/' + encodeURIComponent(shortId);
+                document.getElementById('qrModalUrl').textContent = window.location.origin + '/' + shortId;
+                document.getElementById('qrModalDownload').href = '/url/qr/' + encodeURIComponent(shortId) + '?download=1';
+                qrModal.show();
+            });
+        });
+
+        function applyStatsSnapshot(stats) {
+            if (!stats || !stats.counts) return;
+            document.querySelectorAll('.click-count-badge').forEach(function (badge) {
+                const id = badge.getAttribute('data-short-id');
+                if (Object.prototype.hasOwnProperty.call(stats.counts, id)) {
+                    badge.textContent = stats.counts[id];
+                }
+            });
+            const totalEl = document.getElementById('total-clicks-count');
+            if (totalEl && typeof stats.totalClicks === 'number') {
+                totalEl.textContent = stats.totalClicks;
+            }
+        }
+
+        async function syncStats() {
+            try {
+                const res = await fetch('/url/stats', {
+                    headers: { Accept: 'application/json' },
+                    cache: 'no-store'
+                });
+                if (res.ok) {
+                    applyStatsSnapshot(await res.json());
+                }
+            } catch (e) {}
+        }
+
+        if (document.querySelectorAll('.click-count-badge').length > 0) {
+            setInterval(function () {
+                if (document.visibilityState === 'visible') {
+                    syncStats();
+                }
+            }, 4000);
+
+            document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible') {
+                    syncStats();
+                }
+            });
+
+            window.addEventListener('focus', syncStats);
+        }
+    </script>
 </body>
 </html>

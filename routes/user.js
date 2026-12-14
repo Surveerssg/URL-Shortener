@@ -1,5 +1,5 @@
 const express = require("express");
-const { handleUserSignup, handleUserLogin } = require("../controllers/user");
+const { handleUserSignup, handleUserLogin, handleUserLogout } = require("../controllers/user");
 const { body } = require("express-validator");
 
 const router = express.Router();
@@ -22,5 +22,8 @@ router.post(
   ],
   handleUserLogin
 );
+
+router.post("/logout", handleUserLogout);
+router.get("/logout", handleUserLogout);
 
 module.exports = router;

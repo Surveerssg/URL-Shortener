@@ -43,7 +43,7 @@
             <tbody>
                 <% urls.forEach(url => { %>
                     <tr>
-                        <td><a href="/url/<%= url.shortId %>" target="_blank"><%= url.shortId %></a></td>
+                        <td><a href="/<%= url.shortId %>" target="_blank"><%= url.shortId %></a></td>
                         <td><%= url.redirectUrl %></td>
                         <td><%= url.visitHistory.length %></td>
                         <td><%= url.createdBy %></td>
